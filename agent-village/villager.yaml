@@ -1,0 +1,49 @@
+app:
+  data_dir: .villager
+  sqlite_path: .villager/ledger.sqlite3
+  default_profile: local
+  max_steps: 20
+
+profiles:
+  local:
+    kind: ollama
+    base_url: http://localhost:11434
+    model: llama3.1:8b
+    temperature: 0.2
+
+  lmstudio:
+    kind: openai_compat
+    base_url: http://127.0.0.1:1234/v1
+    model: openai-gpt-oss-20b-abliterated-uncensored-neo-imatrix
+    temperature: 0.2
+    timeout_s: 120
+
+  lmstudio_oss:
+    kind: openai_compat
+    base_url: http://127.0.0.1:1234/v1
+    model: openai/gpt-oss-20b
+    temperature: 0.2
+    timeout_s: 120
+
+  hosted:
+    kind: openai_compat
+    base_url: https://api.openai.com/v1
+    model: gpt-4o-mini
+    temperature: 0.2
+    env:
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+
+tools:
+  defaults:
+    timeout_s: 30
+    max_output_chars: 20000
+  allowlist:
+    - list_dir
+    - glob
+    - read_file
+    - write_file
+    - run_shell
+
+policy:
+  mode: permissive
+  require_approval_for: []

@@ -1,0 +1,7 @@
+.villager/
+.pytest_cache/
+.ruff_cache/
+__pycache__/
+*.pyc
+# Local runtime/notes
+*.log
