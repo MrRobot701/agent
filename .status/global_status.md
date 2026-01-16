@@ -11,7 +11,7 @@ This file is the “refresh my memory” entrypoint for the next session.
 - [x] Rich config schema (agents/skills/tools/policies)
 - [x] Per-agent model selection (fixed/prefer/tier)
 - [x] MCP tool gateway (HTTP/SSE) + filesystem/http tools
-- [ ] DAG runner
+- [x] DAG runner
 - [ ] Loop runner
 - [ ] Cluster fanout/merge runner
 - [ ] Docker compose (LiteLLM Proxy) + demo configs

@@ -1,11 +1,19 @@
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import typer
 
+from villager.core.context import RunContext
+from villager.core.ledger.db import LedgerDB, init_db
+from villager.core.ledger.events import create_run, end_run
+from villager.village.agent_runner import run_agent_task
 from villager.village.config import VillageConfig, load_village_config
+from villager.village.dag_runner import DagNode, run_dag
+from villager.village.model_gateway import OpenAiCompatModelGateway
 from villager.village.model_selection import ModelSelectionError, select_model_for_agent
+from villager.village.tool_gateway import McpToolGateway
 
 app = typer.Typer(add_completion=False, help="Agent Village multi-agent runtime")
 
@@ -57,8 +65,146 @@ def run(
     allow_shell: bool = _ALLOW_SHELL_OPT,
     debug: bool = _DEBUG_OPT,
 ) -> None:
-    _ = (task, config, arch, sandbox_dir, allow_shell, debug)
-    _not_implemented("village run")
+    cfg = _load_config_or_exit(config)
+
+    if arch != "dag":
+        _not_implemented(f"village run --arch {arch}")
+
+    ledger_path = Path(".villager") / "ledger.sqlite3"
+    ledger_path.parent.mkdir(parents=True, exist_ok=True)
+
+    ledger_db = LedgerDB(path=ledger_path)
+    init_db(ledger_db)
+
+    run_id = create_run(ledger_db, input_text=task, profile="village", cwd=str(Path.cwd()))
+
+    sandbox = sandbox_dir is not None
+    tool_cwd = Path.cwd()
+    if sandbox:
+        tool_cwd = sandbox_dir
+        if not tool_cwd.is_absolute():
+            tool_cwd = (Path.cwd() / tool_cwd).resolve()
+        tool_cwd.mkdir(parents=True, exist_ok=True)
+
+    max_steps = 20
+    if cfg.architectures and "dag" in cfg.architectures.presets:
+        preset = cfg.architectures.presets["dag"]
+        max_steps = int(getattr(preset, "max_steps", max_steps))
+
+    context = RunContext(
+        run_id=run_id,
+        profile="village",
+        cwd=tool_cwd,
+        max_steps=max_steps,
+        debug=debug,
+        timeout_s=30,
+        max_output_chars=20_000,
+        sandbox=sandbox,
+        allow_run_shell=(not sandbox) or allow_shell,
+    )
+
+    tool_gateway = McpToolGateway(cfg=cfg, timeout_s=float(context.timeout_s))
+    model_gateway = OpenAiCompatModelGateway(
+        ledger_db=ledger_db,
+        base_url=cfg.llm.gateway.base_url,
+        api_key_env=cfg.llm.gateway.api_key_env,
+        timeout_s=float(context.timeout_s),
+    )
+
+    agent_index = {a.name: a for a in cfg.agents}
+
+    def _demo_dag_nodes() -> tuple[list[DagNode], str]:
+        nodes = [
+            DagNode(
+                id="plan",
+                agent="planner",
+                instruction=f"Create a short plan for: {task}",
+                deps=[],
+                task_type="planning",
+            ),
+            DagNode(
+                id="fanout_a",
+                agent="coder",
+                instruction=(
+                    "Generate 3 key points based on the plan.\n\n"
+                    f"User task: {task}\n\nPlan:\n{{plan}}"
+                ),
+                deps=["plan"],
+                task_type="research",
+            ),
+            DagNode(
+                id="fanout_b",
+                agent="coder",
+                instruction=(
+                    "Generate 3 risks or edge cases based on the plan.\n\n"
+                    f"User task: {task}\n\nPlan:\n{{plan}}"
+                ),
+                deps=["plan"],
+                task_type="research",
+            ),
+            DagNode(
+                id="merge",
+                agent="critic",
+                instruction=(
+                    "Synthesize a final answer.\n\n"
+                    f"User task: {task}\n\nKey points:\n{{fanout_a}}\n\nRisks:\n{{fanout_b}}"
+                ),
+                deps=["fanout_a", "fanout_b"],
+                task_type="final_synthesis",
+            ),
+        ]
+        return nodes, "merge"
+
+    async def _exec_node(node: DagNode, dep_results: dict[str, str]) -> str:
+        agent = agent_index.get(node.agent)
+        if agent is None:
+            raise RuntimeError(f"unknown agent: {node.agent!r}")
+
+        instruction = node.instruction.format(**dep_results)
+        res = await run_agent_task(
+            cfg=cfg,
+            ledger_db=ledger_db,
+            context=context,
+            agent=agent,
+            node_id=node.id,
+            user_task=instruction,
+            task_type=node.task_type,
+            model_gateway=model_gateway,
+            tool_gateway=tool_gateway,
+        )
+        if not res.ok:
+            raise RuntimeError(res.text)
+        return res.text
+
+    nodes, final_node_id = _demo_dag_nodes()
+
+    async def _go() -> str:
+        results = await run_dag(
+            ledger_db=ledger_db,
+            run_id=run_id,
+            nodes=nodes,
+            concurrency=2,
+            exec_node=_exec_node,
+        )
+        return results[final_node_id]
+
+    try:
+        final_text = asyncio.run(_go())
+    except Exception as e:  # noqa: BLE001
+        end_run(ledger_db, run_id=run_id, ok=False, final_text=str(e), stats={"arch": arch})
+        typer.secho(f"ERROR: {e}", fg=typer.colors.RED)
+        typer.echo(f"\n[run_id: {run_id}]")
+        raise typer.Exit(code=1) from e
+
+    end_run(
+        ledger_db,
+        run_id=run_id,
+        ok=True,
+        final_text=final_text,
+        stats={"arch": arch, "nodes": len(nodes)},
+    )
+    typer.echo(final_text)
+    typer.echo(f"\n[run_id: {run_id}]")
 
 
 runs_app = typer.Typer(add_completion=False, help="Run history")

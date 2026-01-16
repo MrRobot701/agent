@@ -17,9 +17,9 @@ def test_village_help_includes_expected_commands() -> None:
     assert "agents" in result.stdout
 
 
-def test_village_run_is_stubbed() -> None:
+def test_village_run_errors_without_config() -> None:
     runner = CliRunner()
     result = runner.invoke(app, ["run", "hello"])
 
     assert result.exit_code == 1
-    assert "Not implemented yet" in result.stdout
+    assert "Invalid config" in result.stdout
