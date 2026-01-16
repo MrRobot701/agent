@@ -9,7 +9,7 @@ This file is the “refresh my memory” entrypoint for the next session.
 - [x] App-level sandbox support
 - [x] `village` CLI skeleton
 - [x] Rich config schema (agents/skills/tools/policies)
-- [ ] Per-agent model selection (fixed/prefer/tier)
+- [x] Per-agent model selection (fixed/prefer/tier)
 - [ ] MCP tool gateway (HTTP/SSE) + filesystem/http tools
 - [ ] DAG runner
 - [ ] Loop runner

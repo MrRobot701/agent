@@ -5,6 +5,7 @@ from pathlib import Path
 import typer
 
 from villager.village.config import VillageConfig, load_village_config
+from villager.village.model_selection import ModelSelectionError, select_model_for_agent
 
 app = typer.Typer(add_completion=False, help="Agent Village multi-agent runtime")
 
@@ -102,7 +103,17 @@ def agents_list(
     cfg = _load_config_or_exit(config)
     for agent in cfg.agents:
         mode = agent.llm.mode if agent.llm else "unset"
-        typer.echo(f"{agent.name}: {agent.role} ({mode})")
+        resolved = ""
+        if agent.llm is not None:
+            try:
+                selection = select_model_for_agent(cfg, agent=agent)
+                resolved = f" -> {selection.chosen_model}"
+                if selection.tier:
+                    resolved += f" (tier={selection.tier})"
+            except ModelSelectionError as e:
+                resolved = f" -> ERROR: {e}"
+
+        typer.echo(f"{agent.name}: {agent.role} ({mode}){resolved}")
 
 
 app.add_typer(runs_app, name="runs")
