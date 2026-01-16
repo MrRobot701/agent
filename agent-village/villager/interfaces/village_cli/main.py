@@ -4,6 +4,8 @@ from pathlib import Path
 
 import typer
 
+from villager.village.config import VillageConfig, load_village_config
+
 app = typer.Typer(add_completion=False, help="Agent Village multi-agent runtime")
 
 _COMPOSE_FILE_OPT = typer.Option(
@@ -21,6 +23,14 @@ _ALLOW_SHELL_OPT = typer.Option(False, "--allow-shell", help="Allow shell tool i
 _DEBUG_OPT = typer.Option(False, "--debug", help="Enable debug output")
 
 _RUN_ID_ARG = typer.Argument(..., help="Run ID")
+
+
+def _load_config_or_exit(config_path: Path) -> VillageConfig:
+    try:
+        return load_village_config(config_path)
+    except Exception as e:  # noqa: BLE001
+        typer.secho(f"Invalid config: {config_path} ({e})", fg=typer.colors.RED)
+        raise typer.Exit(code=1) from e
 
 
 def _not_implemented(feature: str) -> None:
@@ -77,8 +87,9 @@ tools_app = typer.Typer(add_completion=False, help="Tools")
 def tools_list(
     config: Path = _CONFIG_OPT,
 ) -> None:
-    _ = config
-    _not_implemented("village tools list")
+    cfg = _load_config_or_exit(config)
+    for tool_name in cfg.mcp.tool_allowlist:
+        typer.echo(tool_name)
 
 
 agents_app = typer.Typer(add_completion=False, help="Agents")
@@ -88,8 +99,10 @@ agents_app = typer.Typer(add_completion=False, help="Agents")
 def agents_list(
     config: Path = _CONFIG_OPT,
 ) -> None:
-    _ = config
-    _not_implemented("village agents list")
+    cfg = _load_config_or_exit(config)
+    for agent in cfg.agents:
+        mode = agent.llm.mode if agent.llm else "unset"
+        typer.echo(f"{agent.name}: {agent.role} ({mode})")
 
 
 app.add_typer(runs_app, name="runs")

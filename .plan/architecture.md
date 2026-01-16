@@ -31,6 +31,8 @@ This document captures the *current* intended architecture and near-term plan.
 
 ### Config (YAML)
 
+Default example: `agent-village/configs/village.yaml`
+
 A single config file defines:
 
 - Model gateway (LiteLLM Proxy base URL)

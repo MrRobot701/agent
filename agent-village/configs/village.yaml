@@ -1,0 +1,120 @@
+llm:
+  gateway:
+    type: litellm_proxy
+    base_url: http://localhost:4000/v1
+    api_key_env: LITELLM_MASTER_KEY
+
+  models:
+    - name: gpt-4o-mini
+      provider: openai
+      tier: cheap
+    - name: claude-3.5-sonnet
+      provider: anthropic
+      tier: medium
+    - name: gemini-1.5-pro
+      provider: google
+      tier: expensive
+    - name: openai/gpt-oss-20b
+      provider: lmstudio
+      tier: local
+
+  routing:
+    defaults:
+      planner: cheap
+      worker: medium
+      verifier: medium
+    overrides: []
+
+  selection:
+    strategy: fallback
+    retry_on: [timeout, 5xx]
+    max_retries_per_model: 1
+
+mcp:
+  servers:
+    - name: filesystem
+      url: http://localhost:9001
+      transport: http_sse
+    - name: http
+      url: http://localhost:9002
+      transport: http_sse
+
+  tool_allowlist:
+    - filesystem.read
+    - filesystem.write
+    - http.get
+
+skills:
+  - name: basic_research
+    tools: [http.get]
+  - name: file_ops
+    tools: [filesystem.read, filesystem.write]
+    policies: [needs_approval_for_write]
+
+agents:
+  - name: planner
+    role: Planner
+    description: Decompose tasks into executable steps.
+    skills: [basic_research]
+    llm:
+      mode: fixed
+      model: gpt-4o-mini
+      params:
+        temperature: 0.2
+        max_tokens: 1200
+    prompts:
+      system: |
+        You are the Planner. Produce structured plans.
+
+  - name: coder
+    role: Builder
+    description: Implement changes and call tools.
+    skills: [file_ops]
+    llm:
+      mode: prefer
+      models: [claude-3.5-sonnet, gemini-1.5-pro]
+      params:
+        temperature: 0.3
+        max_tokens: 2000
+    prompts:
+      system: |
+        You are the Builder. Make minimal, runnable changes.
+
+  - name: critic
+    role: Verifier
+    description: Validate constraints and outputs.
+    skills: [basic_research]
+    llm:
+      mode: tier
+      tier_role: verifier
+      params:
+        temperature: 0.0
+        max_tokens: 1200
+    prompts:
+      system: |
+        You are the Verifier. Be strict.
+
+architectures:
+  presets:
+    dag:
+      type: dag
+      max_steps: 30
+    loop:
+      type: loop
+      max_iters: 5
+      stop_on: [verifier_pass]
+    cluster:
+      type: cluster
+      concurrency: 6
+      map_agent: coder
+      reduce_agent: critic
+
+policies:
+  - name: needs_approval_for_write
+    when:
+      tool: filesystem.write
+    action: require_approval
+
+approvals:
+  backend: cli
+  timeout_seconds: 600

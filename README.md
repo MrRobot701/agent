@@ -33,5 +33,6 @@ The new top-level CLI for this runtime is `village` (currently a skeleton).
 
 - After installing `agent-village/` editable, run: `village --help`
 
+- Example config: `agent-village/configs/village.yaml`
 - Architectural plan: `.plan/architecture.md`
 - Progress log: `.status/global_status.md`
