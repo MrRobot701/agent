@@ -29,7 +29,9 @@ We are evolving this into a **config-driven multi-agent “village” runtime** 
 - MCP tool gateway over HTTP/SSE (filesystem + http tools)
 - Multiple execution architectures (DAG / loop / cluster fanout+merge)
 
-The new top-level CLI for this runtime will be `village`.
+The new top-level CLI for this runtime is `village` (currently a skeleton).
+
+- After installing `agent-village/` editable, run: `village --help`
 
 - Architectural plan: `.plan/architecture.md`
 - Progress log: `.status/global_status.md`

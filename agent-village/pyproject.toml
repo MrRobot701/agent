@@ -23,6 +23,7 @@ exclude = ["plan*"]
 
 [project.scripts]
 villager = "villager.interfaces.cli.main:app"
+village = "villager.interfaces.village_cli.main:app"
 
 [project.optional-dependencies]
 dev = [
