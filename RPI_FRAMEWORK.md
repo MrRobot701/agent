@@ -1,97 +1,157 @@
-# The RPI Framework: Context Engineering for High-Leverage AI Coding
+# The Persistent RPI Framework: A Protocol for AI-Augmented Software Engineering
 
-**RPI (Research, Plan, Implement)** is a structured workflow designed to eliminate "slop" (low-quality code) and "context rot" when using AI agents in complex codebases. It treats the AI's context window as a scarce resource that must be aggressively managed through **Intentional Compaction**.
+**Persistent RPI (Research, Plan, Implement)** is a high-discipline, artifact-driven workflow designed to maximize developer productivity and code quality when working with AI agents.
+
+It evolves the ephemeral "chat session" into a **Persistent Development Lifecycle**, treating the AI's context as a scarce resource and the project's history as an immutable ledger of intent and execution.
 
 ---
 
-## 1. Core Principles
+## 1. Core Philosophy
 
 ### The "Dumb Zone" & Context Rot
-*   **The Problem:** As an LLM's context window fills (beyond ~40%), its reasoning ability degrades. It "forgets" instructions, hallucinates file contents, and produces buggy code.
-*   **The Solution:** Never let a chat session run forever. **Purge noise** by restarting the session at specific milestones, carrying over *only* the compressed "truth" (artifacts).
+LLMs degrade in reasoning quality as their context window fills.
+*   **Principle:** Never let a session run indefinitely.
+*   **Action:** **Intentional Compaction**. We purge noise by restarting sessions at specific milestones, carrying over *only* compressed, verified artifacts ("Ground Truth").
 
 ### Artifact-Driven Development
-Instead of a continuous chat, RPI produces tangible artifacts at each stage. These artifacts act as **Context Checkpoints**.
+We do not rely on chat history. We rely on **Artifacts**.
+Every phase of work must produce a tangible, versioned file that serves as the input for the next phase.
 
-| Phase | Artifact | Purpose |
-| :--- | :--- | :--- |
-| **1. Research** | `context.md` | **Compression of Truth**: A verified snapshot of *how the code currently works*. |
-| **2. Plan** | `plan.md` | **Compression of Intent**: A step-by-step architectural blueprint with code snippets. |
-| **3. Implement** | `(Code Changes)` | **Execution**: Pure coding based on the approved plan. |
+### The Audit Trail
+We do not just "write code." We build a history of *why* changes were made.
+*   **`global_status.md`**: The Project's Long-Term Memory.
+*   **`plan-xx.md`**: The Intent.
+*   **`status-xx.md`**: The Verification.
 
 ---
 
-## 2. The Workflow (Step-by-Step)
+## 2. Protocol Standards
 
-### Phase 1: RESEARCH (Discover & Verify)
-**Goal:** Prevent hallucinations by forcing the agent to prove it sees the code.
-1.  **Start Fresh:** New context window.
-2.  **Prompt:** "Investigate the codebase to understand [Problem]. Identify relevant files, trace execution flow, and find edge cases. Output a `context.md` file summarizing the 'Ground Truth'."
-3.  **Human Verification:** Read `context.md`. Does it cite the correct files? Is the logic description accurate?
-    *   *If no:* Reject and refine search.
-    *   *If yes:* **Save & Clear Context.**
+### Directory Structure
+All workflow artifacts live in the `.status/` directory.
 
-### Phase 2: PLAN (Architect & Align)
-**Goal:** Align on *intent* before writing syntax. Catching a bad plan is 100x cheaper than fixing bad code.
-1.  **Start Fresh:** New context window.
-2.  **Input:** Inject `context.md`.
-3.  **Prompt:** "Based *only* on `context.md`, create a detailed implementation plan (`plan.md`). Include specific file paths, function signatures, and verification steps."
-4.  **Human Verification:** Read `plan.md`.
-    *   *Crucial Step:* **Edit the plan yourself.** If the agent missed a security check or used a wrong pattern, fix it in the Markdown. This is your high-leverage "thinking" moment.
-    *   **Save & Clear Context.**
+```text
+.status/
+├── global_status.md       # The "Readme" for the Agent. Current state, active milestones.
+├── context-01.md          # Research snapshot for cycle 01
+├── plan-01.md             # Blueprint for cycle 01
+├── status-01.md           # Verification report for cycle 01
+├── context-02.md
+├── plan-02.md
+...
+```
 
-### Phase 3: IMPLEMENT (Execute)
+### Naming Convention
+*   **Cycle ID (`xx`)**: A sequential 2-digit number (e.g., `01`, `02`).
+*   **Artifacts**: `{type}-{xx}.md`
+
+---
+
+## 3. The Workflow (Cycle Breakdown)
+
+### Phase 0: INIT (Cycle Start)
+1.  **Determine Cycle ID**: Find the next available `xx` (e.g., if `plan-03.md` exists, next is `04`).
+2.  **Load Memory**: Read `.status/global_status.md`. This file tells the agent *where we are* in the grand scheme.
+
+### Phase 1: RESEARCH (Compress Truth)
+**Goal:** Prevent hallucinations. Force the agent to "see" the code before touching it.
+*   **Input:** User Query + `global_status.md`.
+*   **Agent Action:** Explore codebase, read files, trace logic.
+*   **Output Artifact:** `.status/context-xx.md`
+    *   *Must contain:* Absolute file paths, key code snippets, data flow summary.
+*   **Human Action:** **Verify.** Does the agent see the right files? If not, restart Research.
+
+### Phase 2: PLAN (Compress Intent)
+**Goal:** Architecture & Alignment. Catching bugs here is 100x cheaper than in code.
+*   **Input:** User Query + `.status/context-xx.md` (Ground Truth).
+*   **Agent Action:** Draft step-by-step instructions.
+*   **Output Artifact:** `.status/plan-xx.md`
+    *   *Must contain:* Specific steps, file paths to edit, function signatures, **Exhaustive Test Strategy**.
+*   **Human Action:** **Edit & Approve.** This is your high-leverage moment. Fix architectural flaws in the Markdown.
+
+### Phase 3: IMPLEMENT (Execute & Verify)
 **Goal:** High-speed execution with focused "IQ".
-1.  **Start Fresh:** New context window.
-2.  **Input:** Inject `plan.md` (and `context.md` if read-only reference is needed).
-3.  **Prompt:** "Execute the instructions in `plan.md` exactly."
-4.  **Result:** The agent acts as a diligent junior developer, strictly following the spec without needing to "figure out" the architecture simultaneously.
+*   **Input:** `.status/plan-xx.md` + `.status/context-xx.md`.
+*   **Agent Action:**
+    1.  Write/Refactor Code.
+    2.  **Write Exhaustive Tests** (Mandatory).
+    3.  Run Tests using the project's standard test runner.
+*   **Output Artifact:** `.status/status-xx.md`
+    *   *Must contain:* Summary of changes, Test Results (Pass/Fail), Deviation Report, and a **Draft Commit Message**.
+
+### Phase 4: COMMIT (Persist)
+*   **Human Action:**
+    1.  Review `status-xx.md`.
+    2.  If tests passed and report is good, **Commit** using the drafted message.
+    3.  (Optional) Update `global_status.md` with completion status.
 
 ---
 
-## 3. Implementation: "Automated Workflow Stack"
+## 4. Agent Prompts (The API)
 
-To operationalize this, we need an **Orchestrator** that:
-1.  Enforces the "Fresh Session" rule.
-2.  Manages the artifacts (`context.md`, `plan.md`).
-3.  (Optional) Monitors token usage to suggest compaction if a phase drags on.
+Use these optimized prompts to enforce the protocol. The `{project_context}` placeholder should be injected with your project's specific tech stack, commands, and style guides.
 
-### Generic Optimized Prompts
-
-#### Research Prompt
+### Research Prompt
 ```markdown
 ROLE: Lead Researcher
-TASK: Analyze the codebase for [User Query].
+TASK: Analyze the codebase to answer: "{user_request}"
+INPUT: See `.status/global_status.md` (attached) for project state.
+       See `Project Context` (attached) for stack details.
 CONSTRAINTS:
 1. Do NOT write implementation code.
 2. Read files to verify assumptions.
-3. OUTPUT: A file `context.md` containing:
+3. OUTPUT: You MUST create a file named `.status/context-{xx}.md` containing:
    - List of relevant files (absolute paths).
    - Key code snippets (existing state).
    - Summary of data flow and dependencies.
+   - "Ground Truth" of the current system.
 ```
 
-#### Plan Prompt
+### Plan Prompt
 ```markdown
 ROLE: Principal Architect
-INPUT: context.md (Attached)
-TASK: Create an implementation plan for [User Query].
+TASK: Create an implementation plan for: "{user_request}"
+INPUT: Use `.status/context-{xx}.md` (attached) as the Ground Truth.
 CONSTRAINTS:
-1. Rely ONLY on `context.md` for codebase knowledge.
-2. OUTPUT: A file `plan.md` containing:
+1. Rely ONLY on the provided context for codebase knowledge.
+2. OUTPUT: You MUST create a file named `.status/plan-{xx}.md` containing:
    - Step-by-step instructions.
    - Exact file paths to modify.
    - Pseudo-code or signatures for new functions.
-   - Verification plan (tests to run).
+   - Verification plan (EXHAUSTIVE AUTOMATED TESTS required).
 ```
 
-#### Implement Prompt
+### Implement Prompt
 ```markdown
 ROLE: Senior Developer
-INPUT: plan.md (Attached)
-TASK: Implement the plan.
+TASK: Implement the plan from `.status/plan-{xx}.md`.
+INPUT: Use `.status/plan-{xx}.md` (attached) as instructions.
+       Reference `.status/context-{xx}.md` (attached) for context.
+       Refer to `Project Context` for style, testing commands, and conventions.
 CONSTRAINTS:
-1. Follow `plan.md` strictly.
-2. If a step is impossible, stop and report.
-3. Run verification steps if possible.
+1. Follow the plan strictly.
+2. You MUST write exhaustive automated tests for every new feature or fix.
+3. You MUST run the tests using the command specified in Project Context.
+4. FINAL OUTPUT: Create a file named `.status/status-{xx}.md` containing:
+   - Summary of changes.
+   - Test execution results (Pass/Fail).
+   - Any deviations from the plan (with justification).
+   - A dedicated section "## Commit Message" with a concise git commit message.
 ```
+
+---
+
+## 5. Automation
+
+The `agent-village/scripts/rpi.py` script implements this protocol.
+
+**Usage:**
+```bash
+python agent-village/scripts/rpi.py "Your Task Description" --profile local
+```
+
+The script handles:
+*   Auto-incrementing `xx`.
+*   Injecting artifacts between phases.
+*   Pausing for Human Checkpoints.
+*   Parsing the commit message and executing `git commit`.

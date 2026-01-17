@@ -2,6 +2,8 @@
 import asyncio
 import sys
 import os
+import re
+import subprocess
 from pathlib import Path
 from typing import Optional
 
@@ -24,45 +26,100 @@ from villager.core.agent_loop import run_agent_loop
 RESEARCH_PROMPT = """
 ROLE: Lead Researcher
 TASK: Analyze the codebase to answer the user's request: "{user_request}"
+INPUT: 
+- See `.status/global_status.md` (attached below) for project status.
+- See `Project Context` (attached below) for tech stack and conventions.
+
 CONSTRAINTS:
 1. Do NOT write implementation code.
 2. Read files to verify assumptions.
-3. OUTPUT: You MUST create a file named `context.md` containing:
+3. OUTPUT: You MUST create a file named `.status/context-{xx}.md` containing:
    - List of relevant files (absolute paths).
    - Key code snippets (existing state).
    - Summary of data flow and dependencies.
    - "Ground Truth" of the current system.
+
+--- .status/global_status.md ---
+{global_status}
+
+--- Project Context ---
+{project_context}
 """
 
 PLAN_PROMPT = """
 ROLE: Principal Architect
 TASK: Create an implementation plan for the request: "{user_request}"
-INPUT: Use the content of `context.md` (which I have read) as the Ground Truth.
+INPUT: Use the content of `.status/context-{xx}.md` (attached below) as the Ground Truth.
 CONSTRAINTS:
-1. Rely ONLY on `context.md` for codebase knowledge.
-2. OUTPUT: You MUST create a file named `plan.md` containing:
+1. Rely ONLY on the provided context for codebase knowledge.
+2. OUTPUT: You MUST create a file named `.status/plan-{xx}.md` containing:
    - Step-by-step instructions.
    - Exact file paths to modify.
    - Pseudo-code or signatures for new functions.
-   - Verification plan (tests to run).
+   - Verification plan (EXHAUSTIVE AUTOMATED TESTS required).
 """
 
 IMPLEMENT_PROMPT = """
 ROLE: Senior Developer
-TASK: Implement the plan.
-INPUT: Use the content of `plan.md` (attached below) as your instructions.
-       Reference `context.md` (attached below) if needed for existing code context.
-CONSTRAINTS:
-1. Follow `plan.md` strictly.
-2. If a step is impossible, stop and report.
-3. Run verification steps if possible.
+TASK: Implement the plan from `.status/plan-{xx}.md`.
+INPUT: 
+- Use the content of `.status/plan-{xx}.md` (attached below) as your instructions.
+- Reference `.status/context-{xx}.md` (attached below) if needed.
+- Refer to `Project Context` (attached below) for testing commands, style, and conventions.
 
---- context.md content ---
+CONSTRAINTS:
+1. Follow `.status/plan-{xx}.md` strictly.
+2. If a step is impossible, stop and report.
+3. You MUST write exhaustive automated tests for every new feature or fix.
+4. You MUST run the tests using the command specified in Project Context.
+5. FINAL OUTPUT: You MUST create a file named `.status/status-{xx}.md` containing:
+   - Summary of changes.
+   - Test execution results (Pass/Fail).
+   - Any deviations from the plan (with justification).
+   - A dedicated section "## Commit Message" with a concise git commit message for these changes.
+
+--- Project Context ---
+{project_context}
+
+--- .status/context-{xx}.md content ---
 {context_content}
 
---- plan.md content ---
+--- .status/plan-{xx}.md content ---
 {plan_content}
 """
+
+def get_next_index(status_dir: Path) -> str:
+    if not status_dir.exists():
+        status_dir.mkdir(parents=True)
+        return "01"
+    
+    # glob for plan-XX.md to find the highest number
+    plans = list(status_dir.glob("plan-*.md"))
+    if not plans:
+        return "01"
+    
+    max_idx = 0
+    for p in plans:
+        try:
+            # Extract number from plan-XX.md
+            match = re.search(r"plan-(\d+).md", p.name)
+            if match:
+                idx = int(match.group(1))
+                if idx > max_idx:
+                    max_idx = idx
+        except ValueError:
+            continue
+    
+    return f"{max_idx + 1:02d}"
+
+def extract_commit_message(status_file: Path) -> Optional[str]:
+    if not status_file.exists():
+        return None
+    content = status_file.read_text(encoding="utf-8")
+    match = re.search(r"## Commit Message\s*\n\s*(.*?)(?=\n#|\Z)", content, re.DOTALL)
+    if match:
+        return match.group(1).strip()
+    return None
 
 async def run_phase(
     phase_name: str,
@@ -72,7 +129,7 @@ async def run_phase(
     artifacts_to_check: list[str] = []
 ):
     print(f"\n{'='*20} STARTING PHASE: {phase_name} {'='*20}")
-    print(f"Prompt:\n{prompt.strip()[:200]}...\n")
+    print(f"Prompt preview:\n{prompt.strip()[:200]}...\n")
     
     cfg = load_config(config_path)
     ledger_db = LedgerDB(path=Path(cfg.app.sqlite_path))
@@ -92,7 +149,7 @@ async def run_phase(
         profile=profile,
         cwd=Path.cwd(),
         max_steps=cfg.app.max_steps,
-        debug=True, # Enable debug to see what's happening
+        debug=True, 
         timeout_s=cfg.tools.timeout_s,
         max_output_chars=cfg.tools.max_output_chars,
     )
@@ -144,70 +201,99 @@ async def main():
             pass
 
     config_path = Path("villager.yaml")
+    status_dir = Path(".status")
     
+    # Read Project Context (Stack/Tech details) from AGENTS.md
+    # This keeps the RPI script logic agnostic, but injects the concrete details for THIS project.
+    agents_md = Path("AGENTS.md")
+    project_context = read_file_safe(str(agents_md)) if agents_md.exists() else "No AGENTS.md found."
+
+    # 0. Init
+    next_idx = get_next_index(status_dir)
+    print(f"RPI Cycle: {next_idx}")
+    
+    global_status = read_file_safe(str(status_dir / "global_status.md"))
+    context_file = status_dir / f"context-{next_idx}.md"
+    plan_file = status_dir / f"plan-{next_idx}.md"
+    status_file = status_dir / f"status-{next_idx}.md"
+
     # --- PHASE 1: RESEARCH ---
-    print("\n>>> Phase 1: RESEARCH. Generating context.md...")
+    print(f"\n>>> Phase 1: RESEARCH. Generating {context_file}...")
     success = await run_phase(
         "RESEARCH", 
-        RESEARCH_PROMPT.format(user_request=user_request), 
+        RESEARCH_PROMPT.format(
+            user_request=user_request, 
+            global_status=global_status, 
+            project_context=project_context,
+            xx=next_idx
+        ), 
         config_path, 
         profile, 
-        artifacts_to_check=["context.md"]
+        artifacts_to_check=[str(context_file)]
     )
     if not success:
         print("Research phase failed or artifact missing. Aborting.")
         return
 
-    input("\n[HUMAN CHECKPOINT] Please review/edit 'context.md'. Press Enter to continue to PLAN phase...")
+    input(f"\n[HUMAN CHECKPOINT] Please review/edit '{context_file}'. Press Enter to continue to PLAN phase...")
 
     # --- PHASE 2: PLAN ---
-    print("\n>>> Phase 2: PLAN. Generating plan.md...")
-    # Note: We don't necessarily need to inject context.md content into the prompt text if the agent can read files.
-    # However, forcing it into context is safer if we want to ensure it sees it immediately.
-    # But RPI says "Start Fresh". If we just say "read context.md", it has to spend a step reading it.
-    # Let's inject it to save a step and ensure "Smart Zone" usage.
-    context_content = read_file_safe("context.md")
+    print(f"\n>>> Phase 2: PLAN. Generating {plan_file}...")
+    context_content = read_file_safe(str(context_file))
     
-    # Actually, let's keep the prompt simple: "Use context.md". 
-    # If we inject it, we might blow the context window if it's huge.
-    # But RPI principle is "Compressed Truth". context.md should be compressed. 
-    # Let's try injecting it for maximum "IQ focus".
-    
-    plan_prompt_filled = PLAN_PROMPT.format(user_request=user_request) + f"\n\n--- context.md ---\n{context_content}"
+    plan_prompt_filled = PLAN_PROMPT.format(user_request=user_request, xx=next_idx) + f"\n\n--- .status/context-{next_idx}.md ---\n{context_content}"
     
     success = await run_phase(
         "PLAN", 
         plan_prompt_filled, 
         config_path, 
         profile, 
-        artifacts_to_check=["plan.md"]
+        artifacts_to_check=[str(plan_file)]
     )
     if not success:
         print("Plan phase failed. Aborting.")
         return
 
-    input("\n[HUMAN CHECKPOINT] Please review/edit 'plan.md'. This is your High Leverage moment! Press Enter to continue to IMPLEMENT phase...")
+    input(f"\n[HUMAN CHECKPOINT] Please review/edit '{plan_file}'. This is your High Leverage moment! Press Enter to continue to IMPLEMENT phase...")
 
     # --- PHASE 3: IMPLEMENT ---
-    print("\n>>> Phase 3: IMPLEMENT. Executing code...")
-    plan_content = read_file_safe("plan.md")
-    # Re-read context in case it changed (unlikely)
-    context_content = read_file_safe("context.md")
+    print(f"\n>>> Phase 3: IMPLEMENT. Executing code and generating {status_file}...")
+    plan_content = read_file_safe(str(plan_file))
+    context_content = read_file_safe(str(context_file))
     
     implement_prompt_filled = IMPLEMENT_PROMPT.format(
         context_content=context_content,
-        plan_content=plan_content
+        plan_content=plan_content,
+        project_context=project_context,
+        xx=next_idx
     )
     
     success = await run_phase(
         "IMPLEMENT", 
         implement_prompt_filled, 
         config_path, 
-        profile
+        profile,
+        artifacts_to_check=[str(status_file)]
     )
     
     if success:
-        print("\nRPI Workflow Completed Successfully!")
+        print(f"\nRPI Workflow Completed Successfully!")
+        
+        # --- PHASE 4: COMMIT ---
+        commit_msg = extract_commit_message(status_file)
+        if commit_msg:
+            print(f"\nProposed Commit Message:\n{'-'*20}\n{commit_msg}\n{'-'*20}")
+            choice = input(f"Commit these changes? [Y/n] ").strip().lower()
+            if choice in ("", "y", "yes"):
+                try:
+                    subprocess.run(["git", "add", "."], check=True)
+                    subprocess.run(["git", "commit", "-m", commit_msg], check=True)
+                    print("Changes committed successfully.")
+                except subprocess.CalledProcessError as e:
+                    print(f"Git commit failed: {e}")
+        else:
+            print(f"WARNING: No '## Commit Message' section found in {status_file}. Skipping auto-commit.")
+
     else:
         print("\nImplementation phase encountered issues.")
 
