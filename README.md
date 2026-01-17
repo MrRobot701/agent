@@ -15,7 +15,7 @@ There are **two CLIs**:
 
 Workspace support directories:
 
-- `.task/` — active tickets (source of truth)
+- `.task/` — active tasks (source of truth)
 - `.plan/` — RPI scope artifacts (Phase 0), partitioned by `rpi-XX/` (and archived in `legacy/`)
 - `.status/` — RPI cycle artifacts (Context/Plan/Result), partitioned by `rpi-XX/` (and archived in `legacy/`)
 
