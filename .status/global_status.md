@@ -14,7 +14,7 @@ This file is the “refresh my memory” entrypoint for the next session.
 - [x] DAG runner
 - [x] Loop runner
 - [x] Cluster fanout/merge runner
-- [ ] Docker compose (LiteLLM Proxy) + demo configs
+- [x] Docker compose (LiteLLM Proxy) + demo configs
 - [ ] Postgres ledger backend (TODO)
 
 ## Notes

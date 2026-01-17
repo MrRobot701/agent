@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import subprocess
 from pathlib import Path
 
 import typer
@@ -54,8 +55,19 @@ def up(
     compose_file: Path = _COMPOSE_FILE_OPT,
     detach: bool = _DETACH_OPT,
 ) -> None:
-    _ = (compose_file, detach)
-    _not_implemented("village up")
+    if not compose_file.exists():
+        typer.secho(f"Compose file not found: {compose_file}", fg=typer.colors.RED)
+        raise typer.Exit(code=1)
+
+    cmd = ["docker", "compose", "-f", str(compose_file), "up"]
+    if detach:
+        cmd.append("-d")
+
+    try:
+        subprocess.run(cmd, check=True)
+    except Exception as e:  # noqa: BLE001
+        typer.secho(f"ERROR: {e}", fg=typer.colors.RED)
+        raise typer.Exit(code=1) from e
 
 
 @app.command()

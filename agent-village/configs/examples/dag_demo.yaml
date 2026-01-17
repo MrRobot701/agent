@@ -1,0 +1,35 @@
+llm:
+  gateway:
+    type: litellm_proxy
+    base_url: http://localhost:4000/v1
+    api_key_env: LITELLM_MASTER_KEY
+
+  models:
+    - name: gpt-4o-mini
+      provider: openai
+      tier: cheap
+
+mcp: {}
+
+agents:
+  - name: planner
+    role: Planner
+    llm:
+      mode: fixed
+      model: gpt-4o-mini
+  - name: coder
+    role: Builder
+    llm:
+      mode: fixed
+      model: gpt-4o-mini
+  - name: critic
+    role: Verifier
+    llm:
+      mode: fixed
+      model: gpt-4o-mini
+
+architectures:
+  presets:
+    dag:
+      type: dag
+      max_steps: 20
