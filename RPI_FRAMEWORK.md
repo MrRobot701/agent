@@ -141,7 +141,25 @@ CONSTRAINTS:
 
 ---
 
-## 5. Automation
+## 5. Project Context Injection (Dynamic Stack)
+
+This framework is **Stack Agnostic**. It does not presume Python, Node.js, or Rust.
+However, the *Agent* executing the framework needs to know the concrete details of the project (e.g., "Run tests with `pytest`" or "Use `npm test`").
+
+### The Solution
+The RPI Orchestrator automatically reads a **Project Context File** (e.g., `AGENTS.md`, `README.md`, or `.rpi/context.md`) and injects it into the prompt during the **Research** and **Implement** phases.
+
+### How it works
+1.  **Define Context**: Maintain a file (like `AGENTS.md`) that documents:
+    *   Project Structure.
+    *   Build/Test Commands.
+    *   Code Style & Conventions.
+2.  **Orchestrator Injection**: The `rpi.py` script looks for this file and appends it to the System Prompt.
+3.  **Agent Adaptation**: The Agent reads "Project Context" and dynamically adjusts its behavior (e.g., writing Pytest tests instead of Jest tests).
+
+---
+
+## 6. Automation
 
 The `agent-village/scripts/rpi.py` script implements this protocol.
 
