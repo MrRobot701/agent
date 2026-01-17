@@ -2,174 +2,208 @@
 
 **Persistent RPI (Research, Plan, Implement)** is a high-discipline, artifact-driven workflow designed to maximize developer productivity and code quality when working with AI agents.
 
-It evolves the ephemeral "chat session" into a **Persistent Development Lifecycle**, treating the AI's context as a scarce resource and the project's history as an immutable ledger of intent and execution.
+It evolves the ephemeral “chat session” into a **Persistent Development Lifecycle**, treating the AI’s context as a scarce resource and the project’s history as an immutable ledger of intent and execution.
 
 ---
 
 ## 1. Core Philosophy
 
-### The "Dumb Zone" & Context Rot
+### The “Dumb Zone” & Context Rot
+
 LLMs degrade in reasoning quality as their context window fills.
-*   **Principle:** Never let a session run indefinitely.
-*   **Action:** **Intentional Compaction**. We purge noise by restarting sessions at specific milestones, carrying over *only* compressed, verified artifacts ("Ground Truth").
+
+- **Principle:** Never let a session run indefinitely.
+- **Action:** **Intentional Compaction**. Restart sessions at milestone boundaries and carry over only compressed, verified artifacts (“Ground Truth”).
 
 ### Artifact-Driven Development
+
 We do not rely on chat history. We rely on **Artifacts**.
-Every phase of work must produce a tangible, versioned file that serves as the input for the next phase.
+
+Every phase must produce a tangible file that becomes the input to the next phase.
 
 ### The Audit Trail
-We do not just "write code." We build a history of *why* changes were made.
-*   **`global_status.md`**: The Project's Long-Term Memory.
-*   **`plan-xx.md`**: The Intent.
-*   **`status-xx.md`**: The Verification.
+
+We do not just “write code.” We keep a history of *why* changes were made.
+
+- **Scope artifacts** (Phase 0): define “what we are building” and the milestone checklist.
+- **Cycle artifacts** (Phases 1–3): record ground truth, intent, and results for each milestone.
 
 ---
 
 ## 2. Protocol Standards
 
-### Directory Structure
-All workflow artifacts live in the `.status/` directory.
+### 2.1 RPI Scope vs RPI Cycle
+
+Persistent RPI has two layers:
+
+- **RPI Scope** (`rpi-XX`): a long-lived “initiative” tied to a ticket/epic (e.g. `.task/prompt-01.md`).
+  - Contains scoping/architecture decisions and the milestone checklist.
+  - Changes to scope require an explicit scope revision (prefer `rpi-XX+1`).
+- **RPI Cycle** (`NN`): one execution loop (Context → Plan → Result), typically delivering one milestone.
+  - Cycle numbering resets inside each scope (start at `01`).
+
+### 2.2 Directory Structure
+
+Artifacts are stored under `.plan/` and `.status/` and partitioned by scope.
 
 ```text
+.plan/
+├── legacy/                  # Previous-era planning artifacts (archived)
+└── rpi-01/
+    ├── 00-scope.md          # Phase 0 output: technical scope/architecture
+    └── 00-milestones.md     # Phase 0 output: milestone checklist (DoD + validation)
+
 .status/
-├── global_status.md       # The "Readme" for the Agent. Current state, active milestones.
-├── context-01.md          # Research snapshot for cycle 01
-├── plan-01.md             # Blueprint for cycle 01
-├── status-01.md           # Verification report for cycle 01
-├── context-02.md
-├── plan-02.md
-...
+├── legacy/                  # Previous-era RPI artifacts (archived)
+└── rpi-01/
+    ├── 01-context.md        # Phase 1 output: ground truth
+    ├── 01-plan.md           # Phase 2 output: implementation plan
+    └── 01-result.md         # Phase 3 output: result report + commit message
 ```
 
-### Naming Convention
-*   **Cycle ID (`xx`)**: A sequential 2-digit number (e.g., `01`, `02`).
-*   **Artifacts**: `{type}-{xx}.md`
+### 2.3 Naming Convention
+
+- **Scope ID:** `rpi-XX` (2-digit)
+- **Cycle ID:** `NN` (2-digit, resets per scope)
+- **Cycle artifacts:** `{NN}-context.md`, `{NN}-plan.md`, `{NN}-result.md`
 
 ---
 
-## 3. The Workflow (Cycle Breakdown)
+## 3. The Workflow
 
-### Phase 0: INIT (Cycle Start)
-1.  **Determine Cycle ID**: Find the next available `xx` (e.g., if `plan-03.md` exists, next is `04`).
-2.  **Load Memory**: Read `.status/global_status.md`. This file tells the agent *where we are* in the grand scheme.
+### Phase 0: SCOPING (Pre-workflow)
 
-### Phase 1: RESEARCH (Compress Truth)
-**Goal:** Prevent hallucinations. Force the agent to "see" the code before touching it.
-*   **Input:** User Query + `global_status.md`.
-*   **Agent Action:** Explore codebase, read files, trace logic.
-*   **Output Artifact:** `.status/context-xx.md`
-    *   *Must contain:* Absolute file paths, key code snippets, data flow summary.
-*   **Human Action:** **Verify.** Does the agent see the right files? If not, restart Research.
+**Goal:** turn messy requirements into a precise technical target and a milestone list.
+
+- **Input:** the active `.task/*.md` tickets (source of truth).
+- **Agent action:** deeply analyze, identify gaps, and ask clarifying questions until unambiguous.
+- **Outputs:**
+  - `.plan/{scope_id}/00-scope.md`
+  - `.plan/{scope_id}/00-milestones.md`
+- **Human checkpoint:** approve scope + milestones before any cycles.
+
+**Scope lock rule:** once approved, do not silently edit `00-scope.md`. If scope changes, create a new scope folder (e.g. `rpi-02`).
+
+### Phase 1: CONTEXT (Compress Truth)
+
+**Goal:** prevent hallucinations; force the agent to “see” the code before touching it.
+
+- **Input:** user request + `.plan/{scope_id}/00-milestones.md`.
+- **Agent action:** explore codebase, read files, trace logic.
+- **Output:** `.status/{scope_id}/{NN}-context.md`
+- **Human checkpoint:** verify correctness; rerun context if wrong.
 
 ### Phase 2: PLAN (Compress Intent)
-**Goal:** Architecture & Alignment. Catching bugs here is 100x cheaper than in code.
-*   **Input:** User Query + `.status/context-xx.md` (Ground Truth).
-*   **Agent Action:** Draft step-by-step instructions.
-*   **Output Artifact:** `.status/plan-xx.md`
-    *   *Must contain:* Specific steps, file paths to edit, function signatures, **Exhaustive Test Strategy**.
-*   **Human Action:** **Edit & Approve.** This is your high-leverage moment. Fix architectural flaws in the Markdown.
+
+**Goal:** architecture & alignment; catching bugs here is cheaper than in code.
+
+- **Input:** user request + `.status/{scope_id}/{NN}-context.md`.
+- **Agent action:** draft step-by-step instructions.
+- **Output:** `.status/{scope_id}/{NN}-plan.md`
+- **Human checkpoint:** edit/approve plan (“high leverage moment”).
 
 ### Phase 3: IMPLEMENT (Execute & Verify)
-**Goal:** High-speed execution with focused "IQ".
-*   **Input:** `.status/plan-xx.md` + `.status/context-xx.md`.
-*   **Agent Action:**
-    1.  Write/Refactor Code.
-    2.  **Write Exhaustive Tests** (Mandatory).
-    3.  Run Tests using the project's standard test runner.
-*   **Output Artifact:** `.status/status-xx.md`
-    *   *Must contain:* Summary of changes, Test Results (Pass/Fail), Deviation Report, and a **Draft Commit Message**.
+
+**Goal:** high-speed execution with focused “IQ”.
+
+- **Input:** `.status/{scope_id}/{NN}-plan.md` + `.status/{scope_id}/{NN}-context.md`.
+- **Agent action:** implement + tests + run validation.
+- **Output:** `.status/{scope_id}/{NN}-result.md` containing:
+  - summary of changes
+  - test results
+  - deviations from plan
+  - `## Commit Message` section
 
 ### Phase 4: COMMIT (Persist)
-*   **Human Action:**
-    1.  Review `status-xx.md`.
-    2.  If tests passed and report is good, **Commit** using the drafted message.
-    3.  (Optional) Update `global_status.md` with completion status.
+
+- **Human action:** review `{NN}-result.md`, then commit using the drafted message.
+- **Milestone update:** mark completed milestones in `.plan/{scope_id}/00-milestones.md`.
 
 ---
 
-## 4. Agent Prompts (The API)
+## 4. Agent Prompts (Templates)
 
-Use these optimized prompts to enforce the protocol. The `{project_context}` placeholder should be injected with your project's specific tech stack, commands, and style guides.
+Use these to enforce the protocol.
 
-### Research Prompt
+Placeholders:
+
+- `{scope_id}`: e.g. `rpi-01`
+- `{NN}`: e.g. `01`
+
+### Context Prompt (Phase 1)
+
 ```markdown
 ROLE: Lead Researcher
 TASK: Analyze the codebase to answer: "{user_request}"
-INPUT: See `.status/global_status.md` (attached) for project state.
-       See `Project Context` (attached) for stack details.
+INPUT:
+- See `.plan/{scope_id}/00-milestones.md` (attached) for milestones and current priorities.
+- See `Project Context` (attached) for stack details.
 CONSTRAINTS:
 1. Do NOT write implementation code.
 2. Read files to verify assumptions.
-3. OUTPUT: You MUST create a file named `.status/context-{xx}.md` containing:
-   - List of relevant files (absolute paths).
-   - Key code snippets (existing state).
-   - Summary of data flow and dependencies.
-   - "Ground Truth" of the current system.
+3. OUTPUT: You MUST create a file named `.status/{scope_id}/{NN}-context.md` containing:
+   - relevant files (absolute paths)
+   - key existing snippets
+   - data flow summary
+   - “Ground Truth” of the current system
 ```
 
-### Plan Prompt
+### Plan Prompt (Phase 2)
+
 ```markdown
 ROLE: Principal Architect
 TASK: Create an implementation plan for: "{user_request}"
-INPUT: Use `.status/context-{xx}.md` (attached) as the Ground Truth.
+INPUT: Use `.status/{scope_id}/{NN}-context.md` (attached) as Ground Truth.
 CONSTRAINTS:
 1. Rely ONLY on the provided context for codebase knowledge.
-2. OUTPUT: You MUST create a file named `.status/plan-{xx}.md` containing:
-   - Step-by-step instructions.
-   - Exact file paths to modify.
-   - Pseudo-code or signatures for new functions.
-   - Verification plan (EXHAUSTIVE AUTOMATED TESTS required).
+2. OUTPUT: You MUST create `.status/{scope_id}/{NN}-plan.md` containing:
+   - step-by-step instructions
+   - exact file paths to modify
+   - pseudo-code/signatures
+   - verification plan (automated tests)
 ```
 
-### Implement Prompt
+### Implement Prompt (Phase 3)
+
 ```markdown
 ROLE: Senior Developer
-TASK: Implement the plan from `.status/plan-{xx}.md`.
-INPUT: Use `.status/plan-{xx}.md` (attached) as instructions.
-       Reference `.status/context-{xx}.md` (attached) for context.
-       Refer to `Project Context` for style, testing commands, and conventions.
+TASK: Implement `.status/{scope_id}/{NN}-plan.md`.
+INPUT:
+- `.status/{scope_id}/{NN}-plan.md` (instructions)
+- `.status/{scope_id}/{NN}-context.md` (context)
+- `Project Context` (style/testing)
 CONSTRAINTS:
 1. Follow the plan strictly.
-2. You MUST write exhaustive automated tests for every new feature or fix.
-3. You MUST run the tests using the command specified in Project Context.
-4. FINAL OUTPUT: Create a file named `.status/status-{xx}.md` containing:
-   - Summary of changes.
-   - Test execution results (Pass/Fail).
-   - Any deviations from the plan (with justification).
-   - A dedicated section "## Commit Message" with a concise git commit message.
+2. Write automated tests for new behavior.
+3. Run the test command from Project Context.
+4. FINAL OUTPUT: Create `.status/{scope_id}/{NN}-result.md` containing:
+   - summary of changes
+   - test results
+   - deviations (if any)
+   - `## Commit Message` section
 ```
 
 ---
 
 ## 5. Project Context Injection (Dynamic Stack)
 
-This framework is **Stack Agnostic**. It does not presume Python, Node.js, or Rust.
-However, the *Agent* executing the framework needs to know the concrete details of the project (e.g., "Run tests with `pytest`" or "Use `npm test`").
+RPI is stack-agnostic, but the agent must know the concrete details (test commands, style rules, etc.).
 
-### The Solution
-The RPI Orchestrator automatically reads a **Project Context File** (e.g., `AGENTS.md`, `README.md`, or `.rpi/context.md`) and injects it into the prompt during the **Research** and **Implement** phases.
+Maintain a project context file (e.g. `AGENTS.md`) describing:
 
-### How it works
-1.  **Define Context**: Maintain a file (like `AGENTS.md`) that documents:
-    *   Project Structure.
-    *   Build/Test Commands.
-    *   Code Style & Conventions.
-2.  **Orchestrator Injection**: The `rpi.py` script looks for this file and appends it to the System Prompt.
-3.  **Agent Adaptation**: The Agent reads "Project Context" and dynamically adjusts its behavior (e.g., writing Pytest tests instead of Jest tests).
+- project structure
+- build/test commands
+- style conventions
 
 ---
 
 ## 6. Automation
 
-The `agent-village/scripts/rpi.py` script implements this protocol.
+`agent-village/scripts/rpi.py` implements the cycle loop for the PoC runtime.
 
-**Usage:**
-```bash
-python agent-village/scripts/rpi.py "Your Task Description" --profile local
-```
+It should:
 
-The script handles:
-*   Auto-incrementing `xx`.
-*   Injecting artifacts between phases.
-*   Pausing for Human Checkpoints.
-*   Parsing the commit message and executing `git commit`.
+- auto-increment `NN` inside `.status/{scope_id}/`
+- inject `.plan/{scope_id}/00-milestones.md` + `AGENTS.md` as context
+- pause for human checkpoints
+- extract commit message from `{NN}-result.md`

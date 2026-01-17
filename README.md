@@ -15,13 +15,13 @@ There are **two CLIs**:
 
 Workspace support directories:
 
-- `.plan/` — architecture notes
-- `.status/` — RPI workflow artifacts (context/plan/status) and `global_status.md`
-- `.task/` — prompts / scratch docs for the coding agent
+- `.task/` — active tickets (source of truth)
+- `.plan/` — RPI scope artifacts (Phase 0), partitioned by `rpi-XX/` (and archived in `legacy/`)
+- `.status/` — RPI cycle artifacts (Context/Plan/Result), partitioned by `rpi-XX/` (and archived in `legacy/`)
 
 ## Current milestones
 
-Project progress is tracked in `.status/global_status.md`.
+Project progress is tracked in `.plan/rpi-01/00-milestones.md`.
 
 As of now:
 
@@ -189,10 +189,14 @@ Every model call and tool call records a structured event.
 This repo uses the Persistent RPI (Research / Plan / Implement) workflow:
 
 - Framework doc: `RPI_FRAMEWORK.md`
-- Artifacts:
-  - `.status/context-xx.md` — ground truth
-  - `.status/plan-xx.md` — implementation plan
-  - `.status/status-xx.md` — verification report (includes a commit message)
+- Scope artifacts (Phase 0):
+  - `.plan/rpi-XX/00-scope.md`
+  - `.plan/rpi-XX/00-milestones.md`
+- Cycle artifacts (per milestone):
+  - `.status/rpi-XX/NN-context.md`
+  - `.status/rpi-XX/NN-plan.md`
+  - `.status/rpi-XX/NN-result.md`
+- Legacy artifacts are archived under `.plan/legacy/` and `.status/legacy/`.
 
 There is also an automation helper:
 
