@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 import asyncio
-import sys
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
-from typing import Optional
 
 # Add parent directory to sys.path to import villager
 sys.path.append(os.path.join(os.path.dirname(__file__), ".."))
 
+from villager.core.agent_loop import run_agent_loop
 from villager.core.config import load_config
 from villager.core.context import RunContext
 from villager.core.ledger.db import LedgerDB, init_db
@@ -19,7 +19,6 @@ from villager.core.policy.engine import PolicyEngine
 from villager.core.tools.builtins import builtin_tools
 from villager.core.tools.executor import ToolExecutor
 from villager.core.tools.registry import ToolRegistry
-from villager.core.agent_loop import run_agent_loop
 
 # --- Prompts ---
 
@@ -112,7 +111,7 @@ def get_next_index(status_dir: Path) -> str:
     
     return f"{max_idx + 1:02d}"
 
-def extract_commit_message(status_file: Path) -> Optional[str]:
+def extract_commit_message(status_file: Path) -> str | None:
     if not status_file.exists():
         return None
     content = status_file.read_text(encoding="utf-8")
@@ -126,11 +125,14 @@ async def run_phase(
     prompt: str,
     config_path: Path,
     profile: str,
-    artifacts_to_check: list[str] = []
-):
+    artifacts_to_check: list[str] | None = None,
+) -> bool:
     print(f"\n{'='*20} STARTING PHASE: {phase_name} {'='*20}")
     print(f"Prompt preview:\n{prompt.strip()[:200]}...\n")
-    
+
+    if artifacts_to_check is None:
+        artifacts_to_check = []
+
     cfg = load_config(config_path)
     ledger_db = LedgerDB(path=Path(cfg.app.sqlite_path))
     init_db(ledger_db)
@@ -143,13 +145,18 @@ async def run_phase(
         reg.register(t)
 
     # Initialize Components
-    run_id = create_run(ledger_db, input_text=f"RPI-Phase-{phase_name}", profile=profile, cwd=str(Path.cwd()))
+    run_id = create_run(
+        ledger_db,
+        input_text=f"RPI-Phase-{phase_name}",
+        profile=profile,
+        cwd=str(Path.cwd()),
+    )
     context = RunContext(
         run_id=run_id,
         profile=profile,
         cwd=Path.cwd(),
         max_steps=cfg.app.max_steps,
-        debug=True, 
+        debug=True,
         timeout_s=cfg.tools.timeout_s,
         max_output_chars=cfg.tools.max_output_chars,
     )
@@ -166,23 +173,28 @@ async def run_phase(
         user_task=prompt,
     )
 
-    end_run(ledger_db, run_id=run_id, ok=res.ok, final_text=res.text, stats={"steps": res.steps})
-    
+    end_run(
+        ledger_db,
+        run_id=run_id,
+        ok=res.ok,
+        final_text=res.text,
+        stats={"steps": res.steps},
+    )
+
     print(f"\nPhase {phase_name} finished. Status: {'OK' if res.ok else 'FAILED'}")
-    
+
     # Check artifacts
     for artifact in artifacts_to_check:
         if not os.path.exists(artifact):
             print(f"WARNING: Expected artifact '{artifact}' was not created!")
             return False
-        else:
-            print(f"Artifact '{artifact}' found.")
-            
+        print(f"Artifact '{artifact}' found.")
+
     return res.ok
 
 def read_file_safe(path: str) -> str:
     if os.path.exists(path):
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             return f.read()
     return ""
 
@@ -206,7 +218,9 @@ async def main():
     # Read Project Context (Stack/Tech details) from AGENTS.md
     # This keeps the RPI script logic agnostic, but injects the concrete details for THIS project.
     agents_md = Path("AGENTS.md")
-    project_context = read_file_safe(str(agents_md)) if agents_md.exists() else "No AGENTS.md found."
+    project_context = (
+        read_file_safe(str(agents_md)) if agents_md.exists() else "No AGENTS.md found."
+    )
 
     # 0. Init
     next_idx = get_next_index(status_dir)
@@ -235,13 +249,19 @@ async def main():
         print("Research phase failed or artifact missing. Aborting.")
         return
 
-    input(f"\n[HUMAN CHECKPOINT] Please review/edit '{context_file}'. Press Enter to continue to PLAN phase...")
+    input(
+        f"\n[HUMAN CHECKPOINT] Please review/edit '{context_file}'. "
+        "Press Enter to continue to PLAN phase..."
+    )
 
     # --- PHASE 2: PLAN ---
     print(f"\n>>> Phase 2: PLAN. Generating {plan_file}...")
     context_content = read_file_safe(str(context_file))
     
-    plan_prompt_filled = PLAN_PROMPT.format(user_request=user_request, xx=next_idx) + f"\n\n--- .status/context-{next_idx}.md ---\n{context_content}"
+    plan_prompt_filled = (
+        PLAN_PROMPT.format(user_request=user_request, xx=next_idx)
+        + f"\n\n--- .status/context-{next_idx}.md ---\n{context_content}"
+    )
     
     success = await run_phase(
         "PLAN", 
@@ -254,7 +274,11 @@ async def main():
         print("Plan phase failed. Aborting.")
         return
 
-    input(f"\n[HUMAN CHECKPOINT] Please review/edit '{plan_file}'. This is your High Leverage moment! Press Enter to continue to IMPLEMENT phase...")
+    input(
+        f"\n[HUMAN CHECKPOINT] Please review/edit '{plan_file}'. "
+        "This is your High Leverage moment! "
+        "Press Enter to continue to IMPLEMENT phase..."
+    )
 
     # --- PHASE 3: IMPLEMENT ---
     print(f"\n>>> Phase 3: IMPLEMENT. Executing code and generating {status_file}...")
@@ -277,13 +301,13 @@ async def main():
     )
     
     if success:
-        print(f"\nRPI Workflow Completed Successfully!")
+        print("\nRPI Workflow Completed Successfully!")
         
         # --- PHASE 4: COMMIT ---
         commit_msg = extract_commit_message(status_file)
         if commit_msg:
             print(f"\nProposed Commit Message:\n{'-'*20}\n{commit_msg}\n{'-'*20}")
-            choice = input(f"Commit these changes? [Y/n] ").strip().lower()
+            choice = input("Commit these changes? [Y/n] ").strip().lower()
             if choice in ("", "y", "yes"):
                 try:
                     subprocess.run(["git", "add", "."], check=True)
@@ -292,7 +316,10 @@ async def main():
                 except subprocess.CalledProcessError as e:
                     print(f"Git commit failed: {e}")
         else:
-            print(f"WARNING: No '## Commit Message' section found in {status_file}. Skipping auto-commit.")
+            print(
+                f"WARNING: No '## Commit Message' section found in {status_file}. "
+                "Skipping auto-commit."
+            )
 
     else:
         print("\nImplementation phase encountered issues.")

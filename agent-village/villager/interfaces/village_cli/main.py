@@ -11,6 +11,7 @@ from villager.core.ledger.events import create_run, end_run
 from villager.village.agent_runner import run_agent_task
 from villager.village.config import VillageConfig, load_village_config
 from villager.village.dag_runner import DagNode, run_dag
+from villager.village.loop_runner import run_loop
 from villager.village.model_gateway import OpenAiCompatModelGateway
 from villager.village.model_selection import ModelSelectionError, select_model_for_agent
 from villager.village.tool_gateway import McpToolGateway
@@ -67,7 +68,9 @@ def run(
 ) -> None:
     cfg = _load_config_or_exit(config)
 
-    if arch != "dag":
+    if arch not in {"dag", "loop", "cluster"}:
+        _not_implemented(f"village run --arch {arch}")
+    if arch == "cluster":
         _not_implemented(f"village run --arch {arch}")
 
     ledger_path = Path(".villager") / "ledger.sqlite3"
@@ -87,8 +90,8 @@ def run(
         tool_cwd.mkdir(parents=True, exist_ok=True)
 
     max_steps = 20
-    if cfg.architectures and "dag" in cfg.architectures.presets:
-        preset = cfg.architectures.presets["dag"]
+    if cfg.architectures and arch in cfg.architectures.presets:
+        preset = cfg.architectures.presets[arch]
         max_steps = int(getattr(preset, "max_steps", max_steps))
 
     context = RunContext(
@@ -110,6 +113,44 @@ def run(
         api_key_env=cfg.llm.gateway.api_key_env,
         timeout_s=float(context.timeout_s),
     )
+
+    if arch == "loop":
+        max_iters = 5
+        if cfg.architectures and "loop" in cfg.architectures.presets:
+            preset = cfg.architectures.presets["loop"]
+            max_iters = int(getattr(preset, "max_iters", max_iters))
+
+        async def _go_loop() -> object:
+            return await run_loop(
+                cfg=cfg,
+                ledger_db=ledger_db,
+                context=context,
+                model_gateway=model_gateway,
+                tool_gateway=tool_gateway,
+                task=task,
+                max_iters=max_iters,
+            )
+
+        try:
+            loop_result = asyncio.run(_go_loop())
+        except Exception as e:  # noqa: BLE001
+            end_run(ledger_db, run_id=run_id, ok=False, final_text=str(e), stats={"arch": arch})
+            typer.secho(f"ERROR: {e}", fg=typer.colors.RED)
+            typer.echo(f"\n[run_id: {run_id}]")
+            raise typer.Exit(code=1) from e
+
+        end_run(
+            ledger_db,
+            run_id=run_id,
+            ok=bool(loop_result.ok),
+            final_text=str(loop_result.final_text),
+            stats={"arch": arch, "iters": int(loop_result.iters), "max_iters": max_iters},
+        )
+        typer.echo(str(loop_result.final_text))
+        typer.echo(f"\n[run_id: {run_id}]")
+        if not loop_result.ok:
+            raise typer.Exit(code=1)
+        return
 
     agent_index = {a.name: a for a in cfg.agents}
 

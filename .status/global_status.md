@@ -12,7 +12,7 @@ This file is the “refresh my memory” entrypoint for the next session.
 - [x] Per-agent model selection (fixed/prefer/tier)
 - [x] MCP tool gateway (HTTP/SSE) + filesystem/http tools
 - [x] DAG runner
-- [ ] Loop runner
+- [x] Loop runner
 - [ ] Cluster fanout/merge runner
 - [ ] Docker compose (LiteLLM Proxy) + demo configs
 - [ ] Postgres ledger backend (TODO)
