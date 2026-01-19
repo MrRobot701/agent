@@ -1,0 +1,78 @@
+# Minimal config for LM Studio integration tests.
+# This config is designed to work with any LM Studio model that supports
+# the OpenAI-compatible /chat/completions endpoint.
+#
+# The model name here is a placeholder - actual tests will generate
+# a config dynamically with the detected model name.
+
+llm:
+  gateway:
+    type: openai_compat
+    base_url: http://127.0.0.1:1234/v1
+    # No API key needed for local LM Studio
+
+  models:
+    - name: ${LMSTUDIO_MODEL}
+      provider: lmstudio
+      tier: local
+
+mcp: {}
+
+skills: []
+
+agents:
+  - name: planner
+    role: Planner
+    description: Creates plans for tasks.
+    skills: []
+    llm:
+      mode: fixed
+      model: ${LMSTUDIO_MODEL}
+      params:
+        temperature: 0.2
+        max_tokens: 500
+    prompts:
+      system: |
+        You are a helpful assistant. Always respond with valid JSON.
+
+  - name: coder
+    role: Builder
+    description: Implements solutions.
+    skills: []
+    llm:
+      mode: fixed
+      model: ${LMSTUDIO_MODEL}
+      params:
+        temperature: 0.2
+        max_tokens: 500
+    prompts:
+      system: |
+        You are a helpful assistant. Always respond with valid JSON.
+
+  - name: critic
+    role: Verifier
+    description: Validates outputs.
+    skills: []
+    llm:
+      mode: fixed
+      model: ${LMSTUDIO_MODEL}
+      params:
+        temperature: 0.0
+        max_tokens: 500
+    prompts:
+      system: |
+        You are a helpful assistant. Always respond with valid JSON.
+
+architectures:
+  presets:
+    dag:
+      type: dag
+      max_steps: 10
+    loop:
+      type: loop
+      max_iters: 2
+    cluster:
+      type: cluster
+      concurrency: 2
+      map_agent: coder
+      reduce_agent: critic
